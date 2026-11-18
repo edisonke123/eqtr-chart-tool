@@ -1,0 +1,8 @@
+*.log
+*.csv
+*_eqtr_result.csv
+*_eqtr_result_chart.html
+__pycache__/
+*.pyc
+EQTRChart.bat
+EQTR圖形化/
