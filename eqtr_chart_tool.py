@@ -53,6 +53,15 @@ HSTDEV_FIELDS = [
     "Hst_Recovery_ERROR_low", "Hst_Recovery_ERROR_high", "Dev_Recovery_ERROR",
 ]
 
+FOM_INVALID = 0xFFFFFFFF  # invalid/overflow FOM marker -> treated as 0
+
+
+def fom_to_int(value_str, base=16):
+    """Convert a FOM value to int; 0xFFFFFFFF is invalid and treated as 0.
+    Chart-stage only: CSV keeps the raw value."""
+    val = int(value_str, base)
+    return 0 if val == FOM_INVALID else val
+
 
 def detect_log_format(log_path):
     """Return 'hstdev' if the log uses the Hst/Dev FOM format, else 'legacy'."""
@@ -229,8 +238,9 @@ def parse_all_hstdev(csv_path):
                 for lane_idx in range(2):
                     fom_str = (row.get("{}_lane{}_FOM".format(side, lane_idx)) or "").strip()
                     if fom_str:
-                        fom_raw[side][lane_idx][key].append(int(fom_str))
-                        row_foms[side][lane_idx].append(int(fom_str))
+                        fom_val = fom_to_int(fom_str, 10)
+                        fom_raw[side][lane_idx][key].append(fom_val)
+                        row_foms[side][lane_idx].append(fom_val)
 
                 fec_str = (row.get(side + "_FEC_ERROR") or "").strip()
                 if fec_str:
@@ -312,7 +322,7 @@ def parse_all_legacy(csv_path):
             for lane_idx in range(2):
                 fom_str = row[f"u32RXlane{lane_idx}_FOM"].strip()
                 if fom_str:
-                    fom_raw_lane[lane_idx][key].append(int(fom_str))
+                    fom_raw_lane[lane_idx][key].append(fom_to_int(fom_str, 10))
 
             fec_str = row["dwFEC_ERROR"].strip()
             fec_val = int(fec_str, 16)
@@ -354,7 +364,7 @@ def parse_all_legacy(csv_path):
             for lane_idx in range(2):
                 fom_str = row[f"u32RXlane{lane_idx}_FOM"].strip()
                 if fom_str:
-                    lane_foms[lane_idx].append(int(fom_str))
+                    lane_foms[lane_idx].append(fom_to_int(fom_str, 10))
 
     # Compute Win Count per lane
     total_cycles = [0, 0]
@@ -600,7 +610,7 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
         <table><tbody>
 {t0}
         </tbody></table>
-        <div class="legend">Format: MIN/AVG/MAX</div>
+        <div class="legend">Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)</div>
       </div>
       <br>
       <div class="table-group fec-row">
@@ -625,7 +635,7 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
         <table><tbody>
 {t1}
         </tbody></table>
-        <div class="legend">Format: MIN/AVG/MAX</div>
+        <div class="legend">Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)</div>
       </div>
       <br>
       <div class="table-group fec-row">
@@ -700,7 +710,7 @@ def generate_html_hstdev(result, html_path):
             blocks.append(table_block(
                 "{} Lane{} FOM".format(side, lane),
                 build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
-                "Format: MIN/AVG/MAX"))
+                "Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)"))
         blocks.append(table_block(
             side + " FEC_ERROR",
             build_table(s["fec_stats"], size, global_max=max_fec, color_type='green'),
