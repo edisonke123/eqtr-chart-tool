@@ -38,19 +38,17 @@ DEV_FOM_PATTERN = re.compile(
     re.IGNORECASE
 )
 # Per-cycle error reads that follow each Hst/Dev FOM pair in the same block.
-TESTER_FEC_PATTERN = re.compile(r'Tester\s+0x15C3\s*\(FEC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+# FEC/Recovery are device-side only (no Hst columns).
 DEVICE_FEC_PATTERN = re.compile(r'device\s+0x15C3\s*\(FEC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 DEVICE_CRC_PATTERN = re.compile(r'device\s+0x15C4\s*\(CRC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 DEVICE_FORMAT_PATTERN = re.compile(r'device\s+0x15C5\s*\(FORMAT_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 DEVICE_RECOVERY_PATTERN = re.compile(r'device\s+0x15C6\s*\(Recovery_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
-HOST_REC_LOW_PATTERN = re.compile(r'recovery_error_count\(low\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
-HOST_REC_HIGH_PATTERN = re.compile(r'recovery_error_count\(high\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 
 HSTDEV_FIELDS = [
     "TxEQTRSetting",
     "Hst_lane0_FOM", "Hst_lane1_FOM", "Dev_lane0_FOM", "Dev_lane1_FOM",
-    "Hst_FEC_ERROR", "Dev_FEC_ERROR", "Dev_CRC_ERROR", "Dev_FORMAT_ERROR",
-    "Hst_Recovery_ERROR_low", "Hst_Recovery_ERROR_high", "Dev_Recovery_ERROR",
+    "Dev_FEC_ERROR", "Dev_CRC_ERROR", "Dev_FORMAT_ERROR",
+    "Dev_Recovery_ERROR",
 ]
 
 FOM_INVALID = 0xFFFFFFFF  # invalid/overflow FOM marker -> treated as 0
@@ -111,11 +109,6 @@ def parse_log_hstdev(log_path):
                 continue
             if current is None:
                 continue  # pre-test error reads before the first FOM pair
-            m = TESTER_FEC_PATTERN.search(line)
-            if m:
-                if current["Hst_FEC_ERROR"] is None:
-                    current["Hst_FEC_ERROR"] = "0x" + m.group(1).lower()
-                continue
             m = DEVICE_FEC_PATTERN.search(line)
             if m:
                 if current["Dev_FEC_ERROR"] is None:
@@ -135,16 +128,6 @@ def parse_log_hstdev(log_path):
             if m:
                 if current["Dev_Recovery_ERROR"] is None:
                     current["Dev_Recovery_ERROR"] = "0x" + m.group(1).lower()
-                continue
-            m = HOST_REC_LOW_PATTERN.search(line)
-            if m:
-                if current["Hst_Recovery_ERROR_low"] is None:
-                    current["Hst_Recovery_ERROR_low"] = "0x" + m.group(1).lower()
-                continue
-            m = HOST_REC_HIGH_PATTERN.search(line)
-            if m:
-                if current["Hst_Recovery_ERROR_high"] is None:
-                    current["Hst_Recovery_ERROR_high"] = "0x" + m.group(1).lower()
                 continue
     return records
 
@@ -203,15 +186,17 @@ def is_hstdev_csv(csv_path):
 
 
 def parse_all_hstdev(csv_path):
-    """Parse Hst/Dev-format CSV; compute per-side FOM/FEC/Recovery stats + Win Count.
+    """Parse Hst/Dev-format CSV; compute per-side FOM stats + Win Count and
+    device-side FEC/Recovery stats.
 
-    Returns {"size", "num_keys", "keys", "sides": {side: {fom_stats, fec_stats,
-    rec_stats, win, cycles}}}.
+    Returns {"size", "num_keys", "keys",
+             "sides": {side: {fom_stats, win, cycles}},
+             "fec_stats": ..., "rec_stats": ...}   # Dev-side only
     """
     fom_raw = {"Hst": [defaultdict(list), defaultdict(list)],
                "Dev": [defaultdict(list), defaultdict(list)]}
-    fec_raw = {"Hst": defaultdict(list), "Dev": defaultdict(list)}
-    rec_raw = {"Hst": defaultdict(list), "Dev": defaultdict(list)}
+    fec_raw = defaultdict(list)   # device-side only
+    rec_raw = defaultdict(list)   # device-side only
     row_foms = {"Hst": [[], []], "Dev": [[], []]}
     unique_keys_ordered = []
     max_pre = 0
@@ -242,16 +227,13 @@ def parse_all_hstdev(csv_path):
                         fom_raw[side][lane_idx][key].append(fom_val)
                         row_foms[side][lane_idx].append(fom_val)
 
-                fec_str = (row.get(side + "_FEC_ERROR") or "").strip()
-                if fec_str:
-                    fec_raw[side][key].append(int(fec_str, 16))
+            fec_str = (row.get("Dev_FEC_ERROR") or "").strip()
+            if fec_str:
+                fec_raw[key].append(int(fec_str, 16))
 
-                if side == "Hst":
-                    rec_str = (row.get("Hst_Recovery_ERROR_low") or "").strip()
-                else:
-                    rec_str = (row.get("Dev_Recovery_ERROR") or "").strip()
-                if rec_str:
-                    rec_raw[side][key].append(int(rec_str, 16))
+            rec_str = (row.get("Dev_Recovery_ERROR") or "").strip()
+            if rec_str:
+                rec_raw[key].append(int(rec_str, 16))
 
     num_keys = len(unique_keys_ordered)
     if num_keys == 0:
@@ -286,13 +268,12 @@ def parse_all_hstdev(csv_path):
                         break
         sides[side] = {
             "fom_stats": [stats(fom_raw[side][0]), stats(fom_raw[side][1])],
-            "fec_stats": stats(fec_raw[side]),
-            "rec_stats": stats(rec_raw[side]),
             "win": win_count,
             "cycles": total_cycles,
         }
 
-    return {"size": size, "num_keys": num_keys, "keys": unique_keys_ordered, "sides": sides}
+    return {"size": size, "num_keys": num_keys, "keys": unique_keys_ordered,
+            "sides": sides, "fec_stats": stats(fec_raw), "rec_stats": stats(rec_raw)}
 
 
 def parse_all_legacy(csv_path):
@@ -664,7 +645,8 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
 
 
 def generate_html_hstdev(result, html_path):
-    """Generate HTML chart for Hst/Dev format: Hst column + Dev column."""
+    """Generate HTML chart for Hst/Dev format: Hst column + Dev column.
+    FEC/Recovery tables (device-side only) appear in the Dev column."""
     size = result["size"]
     sides = result["sides"]
 
@@ -681,18 +663,15 @@ def generate_html_hstdev(result, html_path):
                     mx = v
         return mx
 
-    # Shared color scale across both sides so Hst/Dev tables are comparable.
+    # Shared FOM color scale across both sides so Hst/Dev tables are comparable.
     max_fom = 0
-    max_fec = 0
-    max_rec = 0
     for side in ("Hst", "Dev"):
-        s = sides[side]
         for lane in range(2):
-            for v in s["fom_stats"][lane].values():
+            for v in sides[side]["fom_stats"][lane].values():
                 if v["max"] > max_fom:
                     max_fom = v["max"]
-        max_fec = max(max_fec, get_global_max(s["fec_stats"], True))
-        max_rec = max(max_rec, get_global_max(s["rec_stats"], True))
+    max_fec = get_global_max(result["fec_stats"], True)
+    max_rec = get_global_max(result["rec_stats"], True)
 
     def table_block(title, rows_html, legend, cls=""):
         rows = "".join(f"          {r}\n" for r in rows_html)
@@ -711,16 +690,18 @@ def generate_html_hstdev(result, html_path):
                 "{} Lane{} FOM".format(side, lane),
                 build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
                 "Format: MIN/AVG/MAX (invalid FOM counted as 0)"))
-        blocks.append(table_block(
-            side + " FEC_ERROR",
-            build_table(s["fec_stats"], size, global_max=max_fec, color_type='green'),
-            "Format: MIN/AVG/MAX",
-            cls="fec-row"))
-        blocks.append(table_block(
-            side + " Recovery_ERROR",
-            build_table(s["rec_stats"], size, global_max=max_rec, color_type='green'),
-            "Format: MIN/AVG/MAX",
-            cls="fec-row"))
+        if side == "Dev":
+            # FEC/Recovery are device-side only (no Hst columns).
+            blocks.append(table_block(
+                "Dev FEC_ERROR",
+                build_table(result["fec_stats"], size, global_max=max_fec, color_type='green'),
+                "Format: MIN/AVG/MAX",
+                cls="fec-row"))
+            blocks.append(table_block(
+                "Dev Recovery_ERROR",
+                build_table(result["rec_stats"], size, global_max=max_rec, color_type='green'),
+                "Format: MIN/AVG/MAX",
+                cls="fec-row"))
         for lane in range(2):
             wmax = get_global_max(s["win"][lane], False)
             blocks.append(table_block(

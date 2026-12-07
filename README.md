@@ -23,12 +23,13 @@ EQTR 測試 log 解析與圖表產生工具：Log → CSV → HTML 一鍵完成�
 
 ### 3. CSV 格式
 - **legacy**（每 lane 一列）：`Lane, u32RXlane0_FOM, u32RXlane1_FOM, TxEQTRSetting, dwFEC_ERROR, dwRecovery_ERROR_low, dwRecovery_ERROR_high`
-- **hstdev**（每設定一列，12 欄）：`TxEQTRSetting, Hst_lane0_FOM, Hst_lane1_FOM, Dev_lane0_FOM, Dev_lane1_FOM, Hst_FEC_ERROR, Dev_FEC_ERROR, Dev_CRC_ERROR, Dev_FORMAT_ERROR, Hst_Recovery_ERROR_low, Hst_Recovery_ERROR_high, Dev_Recovery_ERROR`
+- **hstdev**（每設定一列，9 欄）：`TxEQTRSetting, Hst_lane0_FOM, Hst_lane1_FOM, Dev_lane0_FOM, Dev_lane1_FOM, Dev_FEC_ERROR, Dev_CRC_ERROR, Dev_FORMAT_ERROR, Dev_Recovery_ERROR`
 - FOM 為 10 進位；錯誤值為 `0x` hex；**CSV 保留原始值**（0xFFFFFFFF 不轉換）
+- FEC/Recovery 僅 Dev 側欄位；log 中未量測的 cycle 存空值
 
 ### 4. HTML 圖表
 - **legacy**：6 表 — Lane0/Lane1 FOM、FEC_ERROR、Recovery_ERROR、Lane0/Lane1 Win Count
-- **hstdev**：12 表 — Hst 左欄 / Dev 右欄，各含 Lane0/Lane1 FOM、FEC、Recovery、Win Count
+- **hstdev**：10 表 — Hst 左欄（Lane0/Lane1 FOM + Win Count）、Dev 右欄（Lane0/Lane1 FOM、FEC_ERROR、Recovery_ERROR + Win Count）；FEC/Recovery 僅 Dev 側
 - 白底、FOM/FEC/Recovery 白→綠漸層、Win Count 白→藍漸層
 - 表格固定寬度 420px 對齊（`table-layout: fixed`）
 - 格式：FOM/FEC/Recovery 顯示 MIN/AVG/MAX
@@ -37,7 +38,7 @@ EQTR 測試 log 解析與圖表產生工具：Log → CSV → HTML 一鍵完成�
 - **TxEQTRSetting 解碼**：bit0-3 = PRE（X軸）、bit16-19 = POST（Y軸）
 - **Win Count**：FOM 序列每 num_keys 個（一輪 sweep）切一 cycle，每輪最大 FOM 的格 +1（平手取先出現者）；FOM=0xFFFFFFFF 視為 0 不會贏
 - **FOM = 0xFFFFFFFF 視為 0**：僅圖表統計端（MIN/AVG/MAX、Win Count），CSV 保留原值
-- **FEC / Recovery**：FEC 計數 0xFFFFFFFF；Recovery 累加非零值（legacy 取 low 欄、hstdev Hst 取 low / Dev 取 0x15C6）
+- **FEC / Recovery**：FEC 計數 0xFFFFFFFF；Recovery 累加非零值（legacy 取 low 欄、hstdev 取 Dev 側 0x15C6；log 未量測的 cycle 在圖表顯示空格）
 
 ### 6. 其他
 - `EQTRChart.bat` 雙擊執行（指定 `D:\hermes-agent\venv` 的 python）
