@@ -610,7 +610,7 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
         <table><tbody>
 {t0}
         </tbody></table>
-        <div class="legend">Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)</div>
+        <div class="legend">Format: MIN/AVG/MAX (invalid FOM counted as 0)</div>
       </div>
       <br>
       <div class="table-group fec-row">
@@ -618,7 +618,7 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
         <table><tbody>
 {t2}
         </tbody></table>
-        <div class="legend">Format: MIN/AVG/MAX (hex: 0xFFFFFFFF={4294967295})</div>
+        <div class="legend">Format: MIN/AVG/MAX</div>
       </div>
       <br>
       <div class="table-group win-row">
@@ -635,7 +635,7 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
         <table><tbody>
 {t1}
         </tbody></table>
-        <div class="legend">Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)</div>
+        <div class="legend">Format: MIN/AVG/MAX (invalid FOM counted as 0)</div>
       </div>
       <br>
       <div class="table-group fec-row">
@@ -710,11 +710,11 @@ def generate_html_hstdev(result, html_path):
             blocks.append(table_block(
                 "{} Lane{} FOM".format(side, lane),
                 build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
-                "Format: MIN/AVG/MAX (0xFFFFFFFF treated as 0)"))
+                "Format: MIN/AVG/MAX (invalid FOM counted as 0)"))
         blocks.append(table_block(
             side + " FEC_ERROR",
             build_table(s["fec_stats"], size, global_max=max_fec, color_type='green'),
-            "Format: MIN/AVG/MAX (0xFFFFFFFF={})".format(4294967295),
+            "Format: MIN/AVG/MAX",
             cls="fec-row"))
         blocks.append(table_block(
             side + " Recovery_ERROR",
