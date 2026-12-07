@@ -24,8 +24,133 @@ LINE_PATTERN = re.compile(
 )
 
 
-def parse_log(log_path):
-    """Parse a single log file, return list of row dicts."""
+# --- New format (SPEC_EQTR, e.g. PF015_2229): Hst/Dev FOM summary lines ---
+# Two-line form:
+#   Hst - lane0_FOM= 0x35, lane1_FOM= 0x35, TxEQTRSetting= 0x00000000
+#   Dev - lane0_FOM= 0x35, lane1_FOM= 0x35, TxEQTRSetting= 0x00000000
+# Also handles the single-line combined form (Hst ... , Dev ... on one line).
+HST_FOM_PATTERN = re.compile(
+    r'Hst\s*-\s*lane0_FOM=\s*0x([0-9a-fA-F]+),\s*lane1_FOM=\s*0x([0-9a-fA-F]+),\s*TxEQTRSetting=\s*0x([0-9a-fA-F]+)',
+    re.IGNORECASE
+)
+DEV_FOM_PATTERN = re.compile(
+    r'Dev\s*-\s*lane0_FOM=\s*0x([0-9a-fA-F]+),\s*lane1_FOM=\s*0x([0-9a-fA-F]+),\s*TxEQTRSetting=\s*0x([0-9a-fA-F]+)',
+    re.IGNORECASE
+)
+# Per-cycle error reads that follow each Hst/Dev FOM pair in the same block.
+TESTER_FEC_PATTERN = re.compile(r'Tester\s+0x15C3\s*\(FEC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+DEVICE_FEC_PATTERN = re.compile(r'device\s+0x15C3\s*\(FEC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+DEVICE_CRC_PATTERN = re.compile(r'device\s+0x15C4\s*\(CRC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+DEVICE_FORMAT_PATTERN = re.compile(r'device\s+0x15C5\s*\(FORMAT_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+DEVICE_RECOVERY_PATTERN = re.compile(r'device\s+0x15C6\s*\(Recovery_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+HOST_REC_LOW_PATTERN = re.compile(r'recovery_error_count\(low\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+HOST_REC_HIGH_PATTERN = re.compile(r'recovery_error_count\(high\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
+
+HSTDEV_FIELDS = [
+    "TxEQTRSetting",
+    "Hst_lane0_FOM", "Hst_lane1_FOM", "Dev_lane0_FOM", "Dev_lane1_FOM",
+    "Hst_FEC_ERROR", "Dev_FEC_ERROR", "Dev_CRC_ERROR", "Dev_FORMAT_ERROR",
+    "Hst_Recovery_ERROR_low", "Hst_Recovery_ERROR_high", "Dev_Recovery_ERROR",
+]
+
+
+def detect_log_format(log_path):
+    """Return 'hstdev' if the log uses the Hst/Dev FOM format, else 'legacy'."""
+    with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            if HST_FOM_PATTERN.search(line):
+                return "hstdev"
+    return "legacy"
+
+
+def parse_log_hstdev(log_path):
+    """Parse the Hst/Dev format log; one record per TxEQTRSetting.
+
+    Each cycle block starts with the Hst/Dev FOM pair; the error reads that
+    follow inside the same block (before the next Hst line) are attached to
+    that block's setting. Error reads before the first FOM pair (pre-test)
+    are skipped.
+    """
+    records = []
+
+    def new_record(tx_hex):
+        rec = {"TxEQTRSetting": "0x" + tx_hex.lower()}
+        for fld in HSTDEV_FIELDS[1:]:
+            rec[fld] = None
+        return rec
+
+    current = None
+    with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            m = HST_FOM_PATTERN.search(line)
+            if m:
+                current = new_record(m.group(3))
+                current["Hst_lane0_FOM"] = int(m.group(1), 16)
+                current["Hst_lane1_FOM"] = int(m.group(2), 16)
+                records.append(current)
+                # Combined single-line form: Dev part may follow on the same line.
+                md = DEV_FOM_PATTERN.search(line, m.end())
+                if md:
+                    current["Dev_lane0_FOM"] = int(md.group(1), 16)
+                    current["Dev_lane1_FOM"] = int(md.group(2), 16)
+                continue
+            m = DEV_FOM_PATTERN.search(line)
+            if m:
+                if current is not None and current["Dev_lane0_FOM"] is None:
+                    current["Dev_lane0_FOM"] = int(m.group(1), 16)
+                    current["Dev_lane1_FOM"] = int(m.group(2), 16)
+                continue
+            if current is None:
+                continue  # pre-test error reads before the first FOM pair
+            m = TESTER_FEC_PATTERN.search(line)
+            if m:
+                if current["Hst_FEC_ERROR"] is None:
+                    current["Hst_FEC_ERROR"] = "0x" + m.group(1).lower()
+                continue
+            m = DEVICE_FEC_PATTERN.search(line)
+            if m:
+                if current["Dev_FEC_ERROR"] is None:
+                    current["Dev_FEC_ERROR"] = "0x" + m.group(1).lower()
+                continue
+            m = DEVICE_CRC_PATTERN.search(line)
+            if m:
+                if current["Dev_CRC_ERROR"] is None:
+                    current["Dev_CRC_ERROR"] = "0x" + m.group(1).lower()
+                continue
+            m = DEVICE_FORMAT_PATTERN.search(line)
+            if m:
+                if current["Dev_FORMAT_ERROR"] is None:
+                    current["Dev_FORMAT_ERROR"] = "0x" + m.group(1).lower()
+                continue
+            m = DEVICE_RECOVERY_PATTERN.search(line)
+            if m:
+                if current["Dev_Recovery_ERROR"] is None:
+                    current["Dev_Recovery_ERROR"] = "0x" + m.group(1).lower()
+                continue
+            m = HOST_REC_LOW_PATTERN.search(line)
+            if m:
+                if current["Hst_Recovery_ERROR_low"] is None:
+                    current["Hst_Recovery_ERROR_low"] = "0x" + m.group(1).lower()
+                continue
+            m = HOST_REC_HIGH_PATTERN.search(line)
+            if m:
+                if current["Hst_Recovery_ERROR_high"] is None:
+                    current["Hst_Recovery_ERROR_high"] = "0x" + m.group(1).lower()
+                continue
+    return records
+
+
+def parse_log(log_path, fmt=None):
+    """Parse a log file; auto-detects legacy vs Hst/Dev format."""
+    if fmt is None:
+        fmt = detect_log_format(log_path)
+    if fmt == "hstdev":
+        return parse_log_hstdev(log_path)
+    return parse_log_legacy(log_path)
+
+
+def parse_log_legacy(log_path):
+    """Parse a single log file (legacy u32RXlane*_FOM format), return list of row dicts."""
     rows = []
     with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
@@ -43,10 +168,13 @@ def parse_log(log_path):
     return rows
 
 
-def write_csv(rows, csv_path):
+def write_csv(rows, csv_path, fmt="legacy"):
     """Write rows to CSV file."""
-    fieldnames = ["Lane"] + ["u32RXlane{}_FOM".format(lane) for lane in [0, 1]] + \
-                 ["TxEQTRSetting", "dwFEC_ERROR", "dwRecovery_ERROR_low", "dwRecovery_ERROR_high"]
+    if fmt == "hstdev":
+        fieldnames = HSTDEV_FIELDS
+    else:
+        fieldnames = ["Lane"] + ["u32RXlane{}_FOM".format(lane) for lane in [0, 1]] + \
+                     ["TxEQTRSetting", "dwFEC_ERROR", "dwRecovery_ERROR_low", "dwRecovery_ERROR_high"]
 
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -58,8 +186,107 @@ def write_csv(rows, csv_path):
 # CSV -> HTML chart
 # ============================================================
 
-def parse_all(csv_path):
-    """Parse CSV and compute FOM/FEC/Recovery stats + Win Count."""
+def is_hstdev_csv(csv_path):
+    """Check CSV header to detect the Hst/Dev schema."""
+    with open(csv_path, "r", encoding="utf-8-sig") as f:
+        header = next(csv.reader(f), [])
+    return "Hst_lane0_FOM" in header
+
+
+def parse_all_hstdev(csv_path):
+    """Parse Hst/Dev-format CSV; compute per-side FOM/FEC/Recovery stats + Win Count.
+
+    Returns {"size", "num_keys", "keys", "sides": {side: {fom_stats, fec_stats,
+    rec_stats, win, cycles}}}.
+    """
+    fom_raw = {"Hst": [defaultdict(list), defaultdict(list)],
+               "Dev": [defaultdict(list), defaultdict(list)]}
+    fec_raw = {"Hst": defaultdict(list), "Dev": defaultdict(list)}
+    rec_raw = {"Hst": defaultdict(list), "Dev": defaultdict(list)}
+    row_foms = {"Hst": [[], []], "Dev": [[], []]}
+    unique_keys_ordered = []
+    max_pre = 0
+    max_post = 0
+
+    with open(csv_path, "r", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            tx_str = (row.get("TxEQTRSetting") or "").strip()
+            if not tx_str:
+                continue
+            tx_val = int(tx_str, 16)
+            pre = tx_val & 0xF
+            post = (tx_val >> 16) & 0xF
+            key = (post, pre)
+            if key not in unique_keys_ordered:
+                unique_keys_ordered.append(key)
+            if pre > max_pre:
+                max_pre = pre
+            if post > max_post:
+                max_post = post
+
+            for side in ("Hst", "Dev"):
+                for lane_idx in range(2):
+                    fom_str = (row.get("{}_lane{}_FOM".format(side, lane_idx)) or "").strip()
+                    if fom_str:
+                        fom_raw[side][lane_idx][key].append(int(fom_str))
+                        row_foms[side][lane_idx].append(int(fom_str))
+
+                fec_str = (row.get(side + "_FEC_ERROR") or "").strip()
+                if fec_str:
+                    fec_raw[side][key].append(int(fec_str, 16))
+
+                if side == "Hst":
+                    rec_str = (row.get("Hst_Recovery_ERROR_low") or "").strip()
+                else:
+                    rec_str = (row.get("Dev_Recovery_ERROR") or "").strip()
+                if rec_str:
+                    rec_raw[side][key].append(int(rec_str, 16))
+
+    num_keys = len(unique_keys_ordered)
+    if num_keys == 0:
+        raise ValueError("No valid TxEQTRSetting rows found in CSV")
+    size = max(max_pre + 1, max_post + 1)
+
+    def stats(data):
+        result = {}
+        for key, vals in data.items():
+            if vals:
+                result[key] = {
+                    "min": min(vals),
+                    "avg": round(sum(vals) / len(vals), 2),
+                    "max": max(vals),
+                }
+        return result
+
+    sides = {}
+    for side in ("Hst", "Dev"):
+        win_count = [defaultdict(int), defaultdict(int)]
+        total_cycles = [0, 0]
+        for lane_idx in range(2):
+            all_foms = row_foms[side][lane_idx]
+            total_cycles[lane_idx] = len(all_foms) // num_keys
+            for cycle_idx in range(total_cycles[lane_idx]):
+                start = cycle_idx * num_keys
+                cycle_foms = all_foms[start:start + num_keys]
+                max_fom = max(cycle_foms)
+                for i, fom in enumerate(cycle_foms):
+                    if fom == max_fom:
+                        win_count[lane_idx][unique_keys_ordered[i]] += 1
+                        break
+        sides[side] = {
+            "fom_stats": [stats(fom_raw[side][0]), stats(fom_raw[side][1])],
+            "fec_stats": stats(fec_raw[side]),
+            "rec_stats": stats(rec_raw[side]),
+            "win": win_count,
+            "cycles": total_cycles,
+        }
+
+    return {"size": size, "num_keys": num_keys, "keys": unique_keys_ordered, "sides": sides}
+
+
+def parse_all_legacy(csv_path):
+    """Parse CSV and compute FOM/FEC/Recovery stats + Win Count (legacy schema)."""
     fom_raw_lane = [defaultdict(list), defaultdict(list)]
     fec_raw = defaultdict(list)
     rec_raw = defaultdict(list)
@@ -113,6 +340,8 @@ def parse_all(csv_path):
                 unique_keys_ordered.append(key)
 
     num_keys = len(unique_keys_ordered)
+    if num_keys == 0:
+        raise ValueError("No valid TxEQTRSetting rows found in CSV")
 
     # Extract FOM per lane for Win Count
     lane_foms = [[], []]
@@ -424,6 +653,182 @@ def generate_html(fom0, fom1, fec_data, rec_data, win0, win1, tc0, tc1, size, ht
     print(f"HTML chart written to {html_path}")
 
 
+def generate_html_hstdev(result, html_path):
+    """Generate HTML chart for Hst/Dev format: Hst column + Dev column."""
+    size = result["size"]
+    sides = result["sides"]
+
+    def get_global_max(data, show_stats=True):
+        mx = 0
+        for v in data.values():
+            if show_stats:
+                if v["avg"] > mx:
+                    mx = v["avg"]
+                if v["max"] > mx:
+                    mx = v["max"]
+            else:
+                if v > mx:
+                    mx = v
+        return mx
+
+    # Shared color scale across both sides so Hst/Dev tables are comparable.
+    max_fom = 0
+    max_fec = 0
+    max_rec = 0
+    for side in ("Hst", "Dev"):
+        s = sides[side]
+        for lane in range(2):
+            for v in s["fom_stats"][lane].values():
+                if v["max"] > max_fom:
+                    max_fom = v["max"]
+        max_fec = max(max_fec, get_global_max(s["fec_stats"], True))
+        max_rec = max(max_rec, get_global_max(s["rec_stats"], True))
+
+    def table_block(title, rows_html, legend, cls=""):
+        rows = "".join(f"          {r}\n" for r in rows_html)
+        return (f'      <div class="table-group {cls}">\n'
+                f'        <h2>{title}</h2>\n'
+                f'        <table><tbody>\n{rows}        </tbody></table>\n'
+                f'        <div class="legend">{legend}</div>\n'
+                f'      </div>')
+
+    column_html = {}
+    for side in ("Hst", "Dev"):
+        s = sides[side]
+        blocks = []
+        for lane in range(2):
+            blocks.append(table_block(
+                "{} Lane{} FOM".format(side, lane),
+                build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
+                "Format: MIN/AVG/MAX"))
+        blocks.append(table_block(
+            side + " FEC_ERROR",
+            build_table(s["fec_stats"], size, global_max=max_fec, color_type='green'),
+            "Format: MIN/AVG/MAX (0xFFFFFFFF={})".format(4294967295),
+            cls="fec-row"))
+        blocks.append(table_block(
+            side + " Recovery_ERROR",
+            build_table(s["rec_stats"], size, global_max=max_rec, color_type='green'),
+            "Format: MIN/AVG/MAX",
+            cls="fec-row"))
+        for lane in range(2):
+            wmax = get_global_max(s["win"][lane], False)
+            blocks.append(table_block(
+                "{} Lane{} FOM WIN COUNT".format(side, lane),
+                build_table_win(s["win"][lane], size, global_max=wmax, color_type='blue'),
+                "Total cycles: {}, max-FOM cell gets +1 per cycle".format(s["cycles"][lane]),
+                cls="win-row"))
+        column_html[side] = "\n      <br>\n".join(blocks)
+
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>EQTR Chart (Hst/Dev)</title>
+<style>
+  body {{
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #ffffff;
+    color: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: 100vh;
+    margin: 0;
+    padding: 20px;
+  }}
+  .chart-container {{
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+  }}
+  .table-group {{
+    text-align: center;
+  }}
+  .table-group h2 {{
+    margin: 0 0 10px 0;
+    font-size: 16px;
+    color: #2d6a4f;
+  }}
+  .table-group.fec-row h2 {{
+    color: #e76f51;
+  }}
+  .table-group.win-row h2 {{
+    color: #3a86ff;
+  }}
+  table {{
+    border-collapse: collapse;
+    margin: 0 auto;
+    table-layout: fixed;
+  }}
+  .table-group table {{
+    width: 420px;
+  }}
+  th, td {{
+    width: 72px;
+    min-width: 72px;
+    height: 36px;
+    text-align: center;
+    vertical-align: middle;
+    border: 1px solid #d0d0d0;
+    font-size: 11px;
+    padding: 2px;
+    box-sizing: border-box;
+    white-space: nowrap;
+  }}
+  th.corner {{
+    width: 50px;
+    min-width: 50px;
+  }}
+  th {{
+    background: #f0f0f0;
+    color: #1a1a2e;
+    font-weight: 600;
+  }}
+  .corner {{
+    background: #f0f0f0;
+  }}
+  .row-header {{
+    background: #f0f0f0;
+    color: #1a1a2e;
+    font-weight: 600;
+  }}
+  .data-cell {{
+    background: #385440;
+    color: #ffffff;
+  }}
+  .win-cell {{
+    background: #38587c;
+    color: #ffffff;
+  }}
+  .empty-cell {{
+    background: #ffffff;
+    color: #999;
+  }}
+  .legend {{
+    margin-top: 6px;
+    font-size: 11px;
+    color: #555;
+  }}
+</style>
+</head>
+<body>
+  <div class="chart-container">
+    <div>
+{column_html['Hst']}
+    </div>
+    <div>
+{column_html['Dev']}
+    </div>
+  </div>
+</body>
+</html>"""
+
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    print(f"HTML chart written to {html_path}")
+
+
 # ============================================================
 # GUI + Main
 # ============================================================
@@ -477,10 +882,14 @@ def main():
     for log_file in log_files:
         prefix = _log_prefix(log_file)
         csv_path = os.path.join(output_dir, f"{prefix}_eqtr_result.csv")
-        rows = parse_log(log_file)
-        write_csv(rows, csv_path)
+        fmt = detect_log_format(log_file)
+        rows = parse_log(log_file, fmt=fmt)
+        write_csv(rows, csv_path, fmt=fmt)
         csv_files.append((log_file, csv_path, len(rows)))
-        print(f"  {os.path.basename(log_file)} -> {os.path.basename(csv_path)} ({len(rows)} rows)")
+        fmt_note = "Hst/Dev format" if fmt == "hstdev" else "legacy format"
+        print(f"  {os.path.basename(log_file)} -> {os.path.basename(csv_path)} ({len(rows)} rows) [{fmt_note}]")
+        if not rows:
+            print(f"  WARNING: no EQTR records matched in {os.path.basename(log_file)}")
 
     # Step 4: Parse CSVs to HTML charts
     print("\n--- Step 4: CSV -> HTML ---")
@@ -490,9 +899,18 @@ def main():
             basename = os.path.splitext(os.path.basename(csv_path))[0]
             html_path = os.path.join(output_dir, f"{basename}_chart.html")
             print(f"\nProcessing: {csv_path}")
-            fom_stats, fec_stats, rec_stats, win0, win1, tc0, tc1, size = parse_all(csv_path)
-            print(f"Grid size: {size}x{size}, Cycles: lane0={tc0}, lane1={tc1}")
-            generate_html(fom_stats[0], fom_stats[1], fec_stats, rec_stats, win0, win1, tc0, tc1, size, html_path)
+            if row_count == 0:
+                print("  SKIP: no EQTR data parsed from this log")
+                continue
+            if is_hstdev_csv(csv_path):
+                result = parse_all_hstdev(csv_path)
+                tc = result["sides"]["Hst"]["cycles"][0]
+                print(f"Grid size: {result['size']}x{result['size']}, Cycles: {tc} (Hst/Dev format)")
+                generate_html_hstdev(result, html_path)
+            else:
+                fom_stats, fec_stats, rec_stats, win0, win1, tc0, tc1, size = parse_all_legacy(csv_path)
+                print(f"Grid size: {size}x{size}, Cycles: lane0={tc0}, lane1={tc1}")
+                generate_html(fom_stats[0], fom_stats[1], fec_stats, rec_stats, win0, win1, tc0, tc1, size, html_path)
             results.append((os.path.basename(log_file), os.path.basename(csv_path), os.path.basename(html_path)))
         except Exception as e:
             print(f"ERROR processing {csv_path}: {e}")
