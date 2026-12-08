@@ -713,22 +713,18 @@ def generate_html_hstdev(result, html_path):
         "Format: MIN/AVG/MAX",
         cls="fec-row")
 
-    # Original vertical two-column layout: Hst left, Dev right.
-    # All FOM tables first, then Win Count tables.
-    col_hst = "\n      <br>\n".join([
-        fom_block("Hst", 0),
-        fom_block("Hst", 1),
-        win_block("Hst", 0),
-        win_block("Hst", 1),
-    ])
-    col_dev = "\n      <br>\n".join([
-        fom_block("Dev", 0),
-        fom_block("Dev", 1),
-        block_fec,
-        block_rec,
-        win_block("Dev", 0),
-        win_block("Dev", 1),
-    ])
+    # Block 1: 4 FOM tables (2x2), Block 2: Dev FEC/Recovery, Block 3: 4 Win Count tables (2x2).
+    pairs = [
+        (fom_block("Hst", 0), fom_block("Dev", 0)),
+        (fom_block("Hst", 1), fom_block("Dev", 1)),
+        (block_fec, block_rec),
+        (win_block("Hst", 0), win_block("Dev", 0)),
+        (win_block("Hst", 1), win_block("Dev", 1)),
+    ]
+    pairs_html = "\n".join(
+        '    <div class="pair-row">\n{}\n{}\n    </div>'.format(l, r)
+        for l, r in pairs
+    )
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -747,10 +743,11 @@ def generate_html_hstdev(result, html_path):
     margin: 0;
     padding: 20px;
   }}
-  .chart-container {{
+  .pair-row {{
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 40px;
+    margin-bottom: 24px;
   }}
   .table-group {{
     text-align: center;
@@ -823,14 +820,7 @@ def generate_html_hstdev(result, html_path):
 </style>
 </head>
 <body>
-  <div class="chart-container">
-    <div>
-{col_hst}
-    </div>
-    <div>
-{col_dev}
-    </div>
-  </div>
+{pairs_html}
 </body>
 </html>"""
 
