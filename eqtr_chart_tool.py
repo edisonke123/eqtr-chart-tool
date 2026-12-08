@@ -681,35 +681,49 @@ def generate_html_hstdev(result, html_path):
                 f'        <div class="legend">{legend}</div>\n'
                 f'      </div>')
 
-    column_html = {}
-    for side in ("Hst", "Dev"):
+    # Pair rows: each row is a left/right table pair, so Win Count tables
+    # align horizontally (Hst Lane0 | Dev Lane0, then Hst Lane1 | Dev Lane1).
+    hst = sides["Hst"]
+    dev = sides["Dev"]
+
+    def fom_block(side, lane):
         s = sides[side]
-        blocks = []
-        for lane in range(2):
-            blocks.append(table_block(
-                "{} Lane{} FOM".format(side, lane),
-                build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
-                "Format: MIN/AVG/MAX (invalid FOM counted as 0)"))
-        if side == "Dev":
-            # FEC/Recovery are device-side only (no Hst columns).
-            blocks.append(table_block(
-                "Dev FEC_ERROR",
-                build_table(result["fec_stats"], size, global_max=max_fec, color_type='green'),
-                "Format: MIN/AVG/MAX",
-                cls="fec-row"))
-            blocks.append(table_block(
-                "Dev Recovery_ERROR",
-                build_table(result["rec_stats"], size, global_max=max_rec, color_type='green'),
-                "Format: MIN/AVG/MAX",
-                cls="fec-row"))
-        for lane in range(2):
-            wmax = get_global_max(s["win"][lane], False)
-            blocks.append(table_block(
-                "{} Lane{} FOM WIN COUNT".format(side, lane),
-                build_table_win(s["win"][lane], size, global_max=wmax, color_type='blue'),
-                "Total cycles: {}, max-FOM cell gets +1 per cycle".format(s["cycles"][lane]),
-                cls="win-row"))
-        column_html[side] = "\n      <br>\n".join(blocks)
+        return table_block(
+            "{} Lane{} FOM".format(side, lane),
+            build_table(s["fom_stats"][lane], size, global_max=max_fom, color_type='green'),
+            "Format: MIN/AVG/MAX (invalid FOM counted as 0)")
+
+    def win_block(side, lane):
+        s = sides[side]
+        wmax = get_global_max(s["win"][lane], False)
+        return table_block(
+            "{} Lane{} FOM WIN COUNT".format(side, lane),
+            build_table_win(s["win"][lane], size, global_max=wmax, color_type='blue'),
+            "Total cycles: {}, max-FOM cell gets +1 per cycle".format(s["cycles"][lane]),
+            cls="win-row")
+
+    block_fec = table_block(
+        "Dev FEC_ERROR",
+        build_table(result["fec_stats"], size, global_max=max_fec, color_type='green'),
+        "Format: MIN/AVG/MAX",
+        cls="fec-row")
+    block_rec = table_block(
+        "Dev Recovery_ERROR",
+        build_table(result["rec_stats"], size, global_max=max_rec, color_type='green'),
+        "Format: MIN/AVG/MAX",
+        cls="fec-row")
+
+    pairs = [
+        (fom_block("Hst", 0), fom_block("Dev", 0)),
+        (fom_block("Hst", 1), fom_block("Dev", 1)),
+        (block_fec, block_rec),
+        (win_block("Hst", 0), win_block("Dev", 0)),
+        (win_block("Hst", 1), win_block("Dev", 1)),
+    ]
+    pairs_html = "\n".join(
+        '    <div class="pair-row">\n{}\n{}\n    </div>'.format(l, r)
+        for l, r in pairs
+    )
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -728,10 +742,11 @@ def generate_html_hstdev(result, html_path):
     margin: 0;
     padding: 20px;
   }}
-  .chart-container {{
+  .pair-row {{
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 40px;
+    margin-bottom: 24px;
   }}
   .table-group {{
     text-align: center;
@@ -804,14 +819,7 @@ def generate_html_hstdev(result, html_path):
 </style>
 </head>
 <body>
-  <div class="chart-container">
-    <div>
-{column_html['Hst']}
-    </div>
-    <div>
-{column_html['Dev']}
-    </div>
-  </div>
+{pairs_html}
 </body>
 </html>"""
 
