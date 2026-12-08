@@ -715,10 +715,10 @@ def generate_html_hstdev(result, html_path):
 
     pairs = [
         (fom_block("Hst", 0), fom_block("Dev", 0)),
-        (fom_block("Hst", 1), fom_block("Dev", 1)),
-        (block_fec, block_rec),
         (win_block("Hst", 0), win_block("Dev", 0)),
+        (fom_block("Hst", 1), fom_block("Dev", 1)),
         (win_block("Hst", 1), win_block("Dev", 1)),
+        (block_fec, block_rec),
     ]
     pairs_html = "\n".join(
         '    <div class="pair-row">\n{}\n{}\n    </div>'.format(l, r)
