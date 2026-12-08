@@ -714,20 +714,20 @@ def generate_html_hstdev(result, html_path):
         cls="fec-row")
 
     # Original vertical two-column layout: Hst left, Dev right.
-    # Win Count sits directly below its FOM table in each column.
+    # All FOM tables first, then Win Count tables.
     col_hst = "\n      <br>\n".join([
         fom_block("Hst", 0),
-        win_block("Hst", 0),
         fom_block("Hst", 1),
+        win_block("Hst", 0),
         win_block("Hst", 1),
     ])
     col_dev = "\n      <br>\n".join([
         fom_block("Dev", 0),
-        win_block("Dev", 0),
         fom_block("Dev", 1),
-        win_block("Dev", 1),
         block_fec,
         block_rec,
+        win_block("Dev", 0),
+        win_block("Dev", 1),
     ])
 
     html = f"""<!DOCTYPE html>
