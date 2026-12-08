@@ -715,7 +715,7 @@ def generate_html_hstdev(result, html_path):
 
     # Two-column vertical layout (user preference): Hst left column, Dev right
     # column. Within each column all FOM tables come first, then Win Count
-    # tables. FEC/Recovery are Dev-side only, arranged side by side.
+    # tables, then Dev FEC/Recovery stacked at the end of the Dev column.
     col_hst = "\n      <br>\n".join([
         fom_block("Hst", 0),
         fom_block("Hst", 1),
@@ -727,10 +727,9 @@ def generate_html_hstdev(result, html_path):
         fom_block("Dev", 1),
         win_block("Dev", 0),
         win_block("Dev", 1),
+        block_fec,
+        block_rec,
     ])
-
-    # FEC | Recovery side-by-side pair row (after the two columns).
-    err_row = '    <div class="pair-row">\n{}\n{}\n    </div>'.format(block_fec, block_rec)
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -753,12 +752,6 @@ def generate_html_hstdev(result, html_path):
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 40px;
-  }}
-  .pair-row {{
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 40px;
-    margin-top: 32px;
   }}
   .table-group {{
     text-align: center;
@@ -839,7 +832,6 @@ def generate_html_hstdev(result, html_path):
 {col_dev}
     </div>
   </div>
-{err_row}
 </body>
 </html>"""
 
