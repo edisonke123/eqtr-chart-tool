@@ -29,7 +29,10 @@ EQTR 測試 log 解析與圖表產生工具：Log → CSV → HTML 一鍵完成�
 
 ### 4. HTML 圖表
 - **legacy**：6 表 — Lane0/Lane1 FOM、FEC_ERROR、Recovery_ERROR、Lane0/Lane1 Win Count
-- **hstdev**：10 表 — Hst 左欄（Lane0/Lane1 FOM + Win Count）、Dev 右欄（Lane0/Lane1 FOM、FEC_ERROR、Recovery_ERROR + Win Count）；FEC/Recovery 僅 Dev 側
+- **hstdev**：10 表，雙欄直式排列（**最終版面**）：
+  - 左欄：Hst Lane0 FOM → Hst Lane1 FOM → Hst Lane0/1 WIN COUNT → FEC_ERROR
+  - 右欄：Dev Lane0 FOM → Dev Lane1 FOM → Dev Lane0/1 WIN COUNT → Recovery_ERROR
+  - FEC_ERROR 與 Recovery_ERROR 位於兩欄尾端、同一列左右並排（FEC/Recovery 數據僅 Dev 側）
 - 白底、FOM/FEC/Recovery 白→綠漸層、Win Count 白→藍漸層
 - 表格固定寬度 420px 對齊（`table-layout: fixed`）
 - 格式：FOM/FEC/Recovery 顯示 MIN/AVG/MAX
