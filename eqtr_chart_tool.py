@@ -713,17 +713,22 @@ def generate_html_hstdev(result, html_path):
         "Format: MIN/AVG/MAX",
         cls="fec-row")
 
-    pairs = [
-        (fom_block("Hst", 0), fom_block("Dev", 0)),
-        (win_block("Hst", 0), win_block("Dev", 0)),
-        (fom_block("Hst", 1), fom_block("Dev", 1)),
-        (win_block("Hst", 1), win_block("Dev", 1)),
-        (block_fec, block_rec),
-    ]
-    pairs_html = "\n".join(
-        '    <div class="pair-row">\n{}\n{}\n    </div>'.format(l, r)
-        for l, r in pairs
-    )
+    # Original vertical two-column layout: Hst left, Dev right.
+    # Win Count sits directly below its FOM table in each column.
+    col_hst = "\n      <br>\n".join([
+        fom_block("Hst", 0),
+        win_block("Hst", 0),
+        fom_block("Hst", 1),
+        win_block("Hst", 1),
+    ])
+    col_dev = "\n      <br>\n".join([
+        fom_block("Dev", 0),
+        win_block("Dev", 0),
+        fom_block("Dev", 1),
+        win_block("Dev", 1),
+        block_fec,
+        block_rec,
+    ])
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -742,11 +747,10 @@ def generate_html_hstdev(result, html_path):
     margin: 0;
     padding: 20px;
   }}
-  .pair-row {{
+  .chart-container {{
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 40px;
-    margin-bottom: 24px;
   }}
   .table-group {{
     text-align: center;
@@ -819,7 +823,14 @@ def generate_html_hstdev(result, html_path):
 </style>
 </head>
 <body>
-{pairs_html}
+  <div class="chart-container">
+    <div>
+{col_hst}
+    </div>
+    <div>
+{col_dev}
+    </div>
+  </div>
 </body>
 </html>"""
 
