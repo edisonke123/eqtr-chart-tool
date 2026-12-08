@@ -40,15 +40,12 @@ DEV_FOM_PATTERN = re.compile(
 # Per-cycle error reads that follow each Hst/Dev FOM pair in the same block.
 # FEC/Recovery are device-side only (no Hst columns).
 DEVICE_FEC_PATTERN = re.compile(r'device\s+0x15C3\s*\(FEC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
-DEVICE_CRC_PATTERN = re.compile(r'device\s+0x15C4\s*\(CRC_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
-DEVICE_FORMAT_PATTERN = re.compile(r'device\s+0x15C5\s*\(FORMAT_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 DEVICE_RECOVERY_PATTERN = re.compile(r'device\s+0x15C6\s*\(Recovery_ERROR\)\s*=\s*0x([0-9a-fA-F]+)', re.IGNORECASE)
 
 HSTDEV_FIELDS = [
     "TxEQTRSetting",
     "Hst_lane0_FOM", "Hst_lane1_FOM", "Dev_lane0_FOM", "Dev_lane1_FOM",
-    "Dev_FEC_ERROR", "Dev_CRC_ERROR", "Dev_FORMAT_ERROR",
-    "Dev_Recovery_ERROR",
+    "Dev_FEC_ERROR", "Dev_Recovery_ERROR",
 ]
 
 FOM_INVALID = 0xFFFFFFFF  # invalid/overflow FOM marker -> treated as 0
@@ -113,16 +110,6 @@ def parse_log_hstdev(log_path):
             if m:
                 if current["Dev_FEC_ERROR"] is None:
                     current["Dev_FEC_ERROR"] = "0x" + m.group(1).lower()
-                continue
-            m = DEVICE_CRC_PATTERN.search(line)
-            if m:
-                if current["Dev_CRC_ERROR"] is None:
-                    current["Dev_CRC_ERROR"] = "0x" + m.group(1).lower()
-                continue
-            m = DEVICE_FORMAT_PATTERN.search(line)
-            if m:
-                if current["Dev_FORMAT_ERROR"] is None:
-                    current["Dev_FORMAT_ERROR"] = "0x" + m.group(1).lower()
                 continue
             m = DEVICE_RECOVERY_PATTERN.search(line)
             if m:
