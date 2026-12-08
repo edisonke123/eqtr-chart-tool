@@ -703,31 +703,32 @@ def generate_html_hstdev(result, html_path):
             cls="win-row")
 
     block_fec = table_block(
-        "Dev FEC_ERROR",
+        "FEC_ERROR",
         build_table(result["fec_stats"], size, global_max=max_fec, color_type='green'),
         "Format: MIN/AVG/MAX",
         cls="fec-row")
     block_rec = table_block(
-        "Dev Recovery_ERROR",
+        "Recovery_ERROR",
         build_table(result["rec_stats"], size, global_max=max_rec, color_type='green'),
         "Format: MIN/AVG/MAX",
         cls="fec-row")
 
     # Two-column vertical layout (user preference): Hst left column, Dev right
     # column. Within each column all FOM tables come first, then Win Count
-    # tables, then Dev FEC/Recovery stacked at the end of the Dev column.
+    # tables. FEC_ERROR ends the left column, Recovery_ERROR ends the right
+    # column, so they appear side by side on the last row.
     col_hst = "\n      <br>\n".join([
         fom_block("Hst", 0),
         fom_block("Hst", 1),
         win_block("Hst", 0),
         win_block("Hst", 1),
+        block_fec,
     ])
     col_dev = "\n      <br>\n".join([
         fom_block("Dev", 0),
         fom_block("Dev", 1),
         win_block("Dev", 0),
         win_block("Dev", 1),
-        block_fec,
         block_rec,
     ])
 
